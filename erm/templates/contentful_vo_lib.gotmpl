@@ -1808,7 +1808,7 @@ func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string
 			}
 			switch entry.Sys.Type {
 			case sysTypeEntry:
-				if !slices.Contains(spaceContentTypes, entry.Sys.ContentType.Sys.ID) {
+				if !slices.Contains(contentTypes, entry.Sys.ContentType.Sys.ID) {
 					continue
 				}
 				if err := updateCacheForContentTypeAndEntity(ctx, cc, entry.Sys.ContentType.Sys.ID, entry.Sys.ID, entry, false); err != nil {
