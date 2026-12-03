@@ -1828,7 +1828,7 @@ func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string
 			}
 			switch entry.Sys.Type {
 			case sysTypeEntry:
-				if !slices.Contains(spaceContentTypes, entry.Sys.ContentType.Sys.ID) {
+				if !slices.Contains(contentTypes, entry.Sys.ContentType.Sys.ID) {
 					continue
 				}
 				if err := updateCacheForContentTypeAndEntity(ctx, cc, entry.Sys.ContentType.Sys.ID, entry.Sys.ID, entry, false); err != nil {
@@ -1931,10 +1931,10 @@ func (cc *ContentfulClient) runCacheJob(contentTypes []string, cacheAssets bool,
 		defer cancel()
 	}
 	result, err := cc.cacheSpace(ctx, contentTypes, cacheAssets, force)
-	// As before, the cache counts as initialized after the first attempt, even a failed one.
-	// Only the first run writes the flag: the getters read it without a lock.
+	// A failed build swapped nothing in, so the getters keep reading from Contentful.
+	// The flag flips only once, from false to true: the getters read it without a lock.
 	cc.cacheMutex.sharedDataGcLock.Lock()
-	if !cc.cacheInit {
+	if !cc.cacheInit && err == nil {
 		cc.cacheInit = true
 	}
 	cc.cacheMutex.sharedDataGcLock.Unlock()
@@ -2359,7 +2359,10 @@ func (cc *ContentfulClient) UpdateCacheForEntity(ctx context.Context, sysType st
 		return fmt.Errorf("UpdateCacheForEntity: waiting for the cache update lock: %w", err)
 	}
 	defer cc.cacheMutex.cacheUpdateGcLock.unlock()
-	if sysType == sysTypeEntry && cc.entryMapForContentTypeIsNil(contentType) {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if sysType == sysTypeEntry && cacheInit && cc.entryMapForContentTypeIsNil(contentType) {
 		return fmt.Errorf("UpdateCacheForEntity: Content Type %q not available in cache", contentType)
 	}
 	if sysType == sysTypeAsset {

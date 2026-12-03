@@ -50,6 +50,8 @@ When a webhook call gets in, you have the choice of updating your cache in diffe
 - You can use the Sync API, but only limited to `ClientModeCDA`, as explained in the following paragraph.
 
 In any case, if an update fails UpdateCache returns the error and the previous cache is preserved to prevent service disruption.
+If the very first update fails, there is no cache yet: the client keeps reading from Contentful until an update succeeds,
+and UpdateCacheForEntity can still be called in the meantime.
 In the unfortunate case a service or application needs to start and Contentful is not available, Gocontentful can work
 in an offline mode if you call _SetOfflineFallback_ on the client after you create it passing the path to a space export file.
 
