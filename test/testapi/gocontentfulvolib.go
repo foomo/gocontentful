@@ -112,6 +112,8 @@ type ContentfulClient struct {
 	offlineSpace        offlineSpace
 	offlineLastModified int64
 	sync                bool
+	syncFilter          bool
+	syncContentTypes    []string
 	syncToken           string
 	textJanitor         bool
 }
@@ -1617,6 +1619,15 @@ func (cc *ContentfulClient) ResetSync() {
 	cc.syncToken = ""
 }
 
+// SetSyncContentTypeFilter makes sync mode cache only the content types passed to UpdateCache, as a
+// full rebuild does. By default it caches every content type of the space. The first sync fixes the
+// list: a later sync with another list fails until ResetSync is called.
+func (cc *ContentfulClient) SetSyncContentTypeFilter(filter bool) {
+	cc.cacheMutex.sharedDataGcLock.Lock()
+	defer cc.cacheMutex.sharedDataGcLock.Unlock()
+	cc.syncFilter = filter
+}
+
 // UpdateCache builds or rebuilds the client cache. A full rebuild keeps the cached copy of any
 // entry for which Contentful returns an older published version and still returns nil: use
 // UpdateCacheWithResult to see those entries and ForceUpdateCache to replace them.
@@ -1753,6 +1764,12 @@ func (cc *ContentfulClient) newCacheUpdateResult(mode CacheUpdateMode) *CacheUpd
 	}
 }
 
+func sortedContentTypes(contentTypes []string) []string {
+	sorted := slices.Clone(contentTypes)
+	slices.Sort(sorted)
+	return slices.Compact(sorted)
+}
+
 func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string) (map[string][]string, []string, error) {
 	if err := cc.cacheMutex.cacheUpdateGcLock.lock(ctx); err != nil {
 		return nil, nil, fmt.Errorf("syncCache: waiting for the cache update lock: %w", err)
@@ -1760,6 +1777,15 @@ func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string
 	defer cc.cacheMutex.cacheUpdateGcLock.unlock()
 	start := time.Now()
 	cc.cacheMutex.sharedDataGcLock.Lock()
+	filter := cc.syncFilter
+	if filter && cc.syncToken == "" {
+		cc.syncContentTypes = sortedContentTypes(contentTypes)
+	} else if filter && !slices.Equal(cc.syncContentTypes, sortedContentTypes(contentTypes)) {
+		// Contentful won't send the skipped entries again, so another list can't be honoured.
+		err := fmt.Errorf("syncCache: content types %v differ from %v of the first sync, call ResetSync to change them", contentTypes, cc.syncContentTypes)
+		cc.cacheMutex.sharedDataGcLock.Unlock()
+		return nil, nil, err
+	}
 	cc.Cache.contentTypes = contentTypes
 	cc.cacheMutex.sharedDataGcLock.Unlock()
 	if cc.logFn != nil && cc.logLevel <= LogInfo {
@@ -1831,6 +1857,9 @@ func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string
 				if !slices.Contains(spaceContentTypes, entry.Sys.ContentType.Sys.ID) {
 					continue
 				}
+				if filter && !slices.Contains(contentTypes, entry.Sys.ContentType.Sys.ID) {
+					continue
+				}
 				if err := updateCacheForContentTypeAndEntity(ctx, cc, entry.Sys.ContentType.Sys.ID, entry.Sys.ID, entry, false); err != nil {
 					if cc.logFn != nil && cc.logLevel <= LogWarn {
 						cc.logFn(map[string]interface{}{"id": entry.Sys.ID, "task": "syncCache", "error": err.Error()}, LogWarn, "failed to update cache for entry")
@@ -1848,6 +1877,9 @@ func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string
 				cc.cacheMutex.idContentTypeMapGcLock.RLock()
 				contentType := cc.Cache.idContentTypeMap[entry.Sys.ID]
 				cc.cacheMutex.idContentTypeMapGcLock.RUnlock()
+				if filter && contentType == "" {
+					continue
+				}
 				if err := updateCacheForContentTypeAndEntity(ctx, cc, contentType, entry.Sys.ID, entry, true); err != nil {
 					if cc.logFn != nil && cc.logLevel <= LogWarn {
 						cc.logFn(map[string]interface{}{"id": entry.Sys.ID, "task": "syncCache", "error": err.Error()}, LogWarn, "failed to delete cache for entry")

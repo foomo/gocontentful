@@ -106,6 +106,22 @@ The initialization of the cache will be slower when _SyncMode_ is on compared to
 Subsequent updates though will be much faster because only changes in the space from the previous sync will be downloaded.
 This includes entries and assets that were deleted. In case of need you can call _ResetSync()_ to start over from a fresh empty cache.
 
+By default sync mode caches every content type of the space, whatever list _UpdateCache_ is given. To cache only the listed
+content types, as a full rebuild does, call _SetSyncContentTypeFilter(true)_ before the first _UpdateCache_. List every
+content type that your entries link to, or the references to the missing ones resolve to nil:
+
+```go
+cc.SetSyncMode(true)
+cc.SetSyncContentTypeFilter(true)
+// products link to brands and categories: without them, product.Brand(ctx) returns nil
+_, _, err = cc.UpdateCache(ctx, []string{"product", "brand", "category"}, true)
+```
+
+The first sync fixes the list. A sync downloads only the changes since the previous one, so the entries of a content type
+left out can't be added later: an _UpdateCache_ with another list returns an error until you call _ResetSync()_. The IDs
+that _UpdateCache_ returns are those of the listed content types, and deletions of entries that the cache doesn't hold are
+skipped.
+
 Note that the Sync API is not officially supported by Contentful on the Preview API. At the time of this writing it seems to work but use it at your own risk.
 
 ## Cache timeout
