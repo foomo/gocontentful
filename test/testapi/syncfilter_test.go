@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -45,7 +46,9 @@ func newSyncTestClient(t *testing.T, filter bool) *ContentfulClient {
 	cc.cacheMutex.sharedDataGcLock.Lock()
 	cc.offline = false // sync needs an online client
 	cc.cacheMutex.sharedDataGcLock.Unlock()
-	cc.SetSyncContentTypeFilter(filter)
+	if err := cc.SetSyncContentTypeFilter(filter); err != nil {
+		t.Fatal(err)
+	}
 	return cc
 }
 
@@ -90,5 +93,42 @@ func TestSyncContentTypeFilter(t *testing.T) {
 	}
 	if _, ok := cc.Cache.entryMaps.product[syncedProductID]; !ok {
 		t.Fatal("the synced product is not cached after ResetSync widened the list")
+	}
+}
+
+func TestSyncContentTypeFilterOnlyChangesBeforeTheFirstSync(t *testing.T) {
+	for _, filter := range []bool{true, false} {
+		cc := newSyncTestClient(t, filter)
+		if _, _, err := cc.syncCache(context.Background(), []string{ContentTypeBrand}); err != nil {
+			t.Fatal(err)
+		}
+		if err := cc.SetSyncContentTypeFilter(!filter); err == nil {
+			t.Fatalf("expected switching the filter to %v after a sync to fail", !filter)
+		}
+		if err := cc.SetSyncContentTypeFilter(filter); err != nil {
+			t.Fatalf("expected keeping the filter at %v to succeed, got %v", filter, err)
+		}
+		cc.ResetSync()
+		if err := cc.SetSyncContentTypeFilter(!filter); err != nil {
+			t.Fatalf("expected switching the filter to %v after ResetSync to succeed, got %v", !filter, err)
+		}
+	}
+}
+
+func TestSyncContentTypeFilterWaitsForARunningUpdate(t *testing.T) {
+	cc := newSyncTestClient(t, false)
+	if err := cc.cacheMutex.cacheUpdateGcLock.lock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cc.SetSyncContentTypeFilter(true) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the filter changed while a cache update was running: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	cc.cacheMutex.cacheUpdateGcLock.unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

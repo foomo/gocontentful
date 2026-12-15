@@ -1621,11 +1621,21 @@ func (cc *ContentfulClient) ResetSync() {
 
 // SetSyncContentTypeFilter makes sync mode cache only the content types passed to UpdateCache, as a
 // full rebuild does. By default it caches every content type of the space. The first sync fixes the
-// list: a later sync with another list fails until ResetSync is called.
-func (cc *ContentfulClient) SetSyncContentTypeFilter(filter bool) {
+// list: a later sync with another list fails until ResetSync is called. The filter can only change
+// before the first sync or after ResetSync, and a change waits for a running cache update.
+func (cc *ContentfulClient) SetSyncContentTypeFilter(filter bool) error {
+	// A sync running unfiltered would otherwise store its token after the check below.
+	if err := cc.cacheMutex.cacheUpdateGcLock.lock(context.Background()); err != nil {
+		return err
+	}
+	defer cc.cacheMutex.cacheUpdateGcLock.unlock()
 	cc.cacheMutex.sharedDataGcLock.Lock()
 	defer cc.cacheMutex.sharedDataGcLock.Unlock()
+	if cc.syncToken != "" && filter != cc.syncFilter {
+		return errors.New("SetSyncContentTypeFilter: a sync has run, call ResetSync first")
+	}
 	cc.syncFilter = filter
+	return nil
 }
 
 // UpdateCache builds or rebuilds the client cache. A full rebuild keeps the cached copy of any

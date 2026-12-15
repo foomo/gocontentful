@@ -71,12 +71,12 @@ Switches on/off the cache sync mode. This method will return an error if called 
 Resets the sync token: the next call to UpdateCache() will rebuild the cache from scratch.
 
 ```go
-(cc *ContentfulClient) SetSyncContentTypeFilter(filter bool)
+(cc *ContentfulClient) SetSyncContentTypeFilter(filter bool) error
 ```
 
 With filter set, sync mode caches only the content types passed to UpdateCache. By default it caches every content type
 of the space. The first sync fixes the list: a later UpdateCache with another list returns an error until ResetSync() is
-called. See [Caching](./03-caching).
+called. Changing the filter after a sync returns an error until ResetSync() too. See [Caching](./03-caching).
 
 ```go
 (cc *ContentfulClient) UpdateCache(ctx context.Context, contentTypes []string, cacheAssets bool) (map[string][]string, []string, error)

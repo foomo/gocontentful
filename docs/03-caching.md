@@ -118,7 +118,8 @@ _, _, err = cc.UpdateCache(ctx, []string{"product", "brand", "category"}, true)
 ```
 
 The first sync fixes the list. A sync downloads only the changes since the previous one, so the entries of a content type
-left out can't be added later: an _UpdateCache_ with another list returns an error until you call _ResetSync()_. The IDs
+left out can't be added later: an _UpdateCache_ with another list returns an error until you call _ResetSync()_, and so
+does a change of the filter itself. The IDs
 that _UpdateCache_ returns are those of the listed content types, and deletions of entries that the cache doesn't hold are
 skipped.
 
