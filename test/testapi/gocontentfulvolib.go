@@ -87,6 +87,7 @@ type tagsCacheMap map[string]string
 type ContentfulClient struct {
 	Cache              *ContentfulCache
 	cacheInit          bool
+	strictCacheInit    bool
 	cacheMutex         *ContentfulCacheMutex
 	cacheQueue         chan struct{}
 	cachePending       *cacheJob
@@ -1575,6 +1576,14 @@ func (cc *ContentfulClient) SetCacheUpdateTimeout(seconds int64) {
 	cc.cacheUpdateTimeout = seconds
 }
 
+// SetStrictCacheInit makes the cache count as initialized only once a full rebuild has succeeded.
+// By default it counts as initialized after the first rebuild, even a failed one.
+func (cc *ContentfulClient) SetStrictCacheInit(strict bool) {
+	cc.cacheMutex.sharedDataGcLock.Lock()
+	defer cc.cacheMutex.sharedDataGcLock.Unlock()
+	cc.strictCacheInit = strict
+}
+
 func (cc *ContentfulClient) SetEnvironment(environment string) {
 	if environment == "" {
 		cc.Client.Environment = "master"
@@ -1934,9 +1943,10 @@ func (cc *ContentfulClient) runCacheJob(contentTypes []string, cacheAssets bool,
 		defer cancel()
 	}
 	result, err := cc.cacheSpace(ctx, contentTypes, cacheAssets, force)
-	// As before, the cache counts as initialized after the first attempt, even a failed one.
+	// As before, the cache counts as initialized after the first attempt, even a failed one,
+	// unless the client is strict: cacheSpace then sets the flag when it swaps the cache in.
 	cc.cacheMutex.sharedDataGcLock.Lock()
-	if !cc.cacheInit {
+	if !cc.cacheInit && !cc.strictCacheInit {
 		cc.cacheInit = true
 	}
 	cc.cacheMutex.sharedDataGcLock.Unlock()
@@ -2074,6 +2084,9 @@ func (cc *ContentfulClient) cacheSpace(ctx context.Context, contentTypes []strin
 	cc.cacheMutex.productGcLock.Lock()
 
 	cc.Cache = tempCache
+	if cc.strictCacheInit {
+		cc.cacheInit = true
+	}
 	cc.offline = offlinePreviousState
 	if force {
 		result.Mode = CacheUpdateModeReset

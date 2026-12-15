@@ -53,6 +53,17 @@ In any case, if an update fails UpdateCache returns the error and the previous c
 In the unfortunate case a service or application needs to start and Contentful is not available, Gocontentful can work
 in an offline mode if you call _SetOfflineFallback_ on the client after you create it passing the path to a space export file.
 
+By default the cache counts as initialized after the first rebuild, even a failed one: the getters then answer from the
+empty cache until a rebuild succeeds. Call _SetStrictCacheInit(true)_ before the first _UpdateCache_ to count the cache
+as initialized only once a full rebuild has succeeded. Until then:
+
+- the getters read from Contentful, so _GetAllXYZ_ downloads the whole content type on every call
+- _GetXYZByTag_ and _GetAssetsByTag_ return an error, as they need the cache
+- _IsCacheInitialized_ returns false
+- a later rebuild that can't reach Contentful falls back to the space export set with _SetOfflineFallback_
+
+This applies to full rebuilds. In sync mode the cache counts as initialized once the first sync has downloaded, either way.
+
 The gocontentful API can work entirely offline too. In this case a cache is created from a space export file and most of the
 features are available (pretty obviously, those that don't require live access to the space, like custom queries). If you update
 the export file periodically you can even update the cache from the updated file.
