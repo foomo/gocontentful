@@ -70,7 +70,10 @@ func (cc *ContentfulClient) Get{{ firstCap $contentType.Sys.ID }}ByTag(ctx conte
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("Get{{ firstCap $contentType.Sys.ID }}ByTag: No client available")
 	}
-	if !cc.cacheInit {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if !cacheInit {
 		return nil, errors.New("Get{{ firstCap $contentType.Sys.ID }}ByTag: only available with cache")
 	}
 	tags, err := cc.getAllTags(ctx, true)
@@ -97,7 +100,10 @@ func (cc *ContentfulClient) Get{{ firstCap $contentType.Sys.ID }}ByID(ctx contex
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("Get{{ firstCap $contentType.Sys.ID }}ByID: No client available")
 	}
-	if cc.cacheInit && (len(forceNoCache) == 0 || !forceNoCache[0]) {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if cacheInit && (len(forceNoCache) == 0 || !forceNoCache[0]) {
 		cc.cacheMutex.{{ $contentType.Sys.ID }}GcLock.RLock()
 		defer cc.cacheMutex.{{ $contentType.Sys.ID }}GcLock.RUnlock()
 		vo, ok := cc.Cache.entryMaps.{{ $contentType.Sys.ID }}[id]

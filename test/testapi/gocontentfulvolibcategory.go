@@ -70,7 +70,10 @@ func (cc *ContentfulClient) GetCategoryByTag(ctx context.Context, tagName string
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("GetCategoryByTag: No client available")
 	}
-	if !cc.cacheInit {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if !cacheInit {
 		return nil, errors.New("GetCategoryByTag: only available with cache")
 	}
 	tags, err := cc.getAllTags(ctx, true)
@@ -97,7 +100,10 @@ func (cc *ContentfulClient) GetCategoryByID(ctx context.Context, id string, forc
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("GetCategoryByID: No client available")
 	}
-	if cc.cacheInit && (len(forceNoCache) == 0 || !forceNoCache[0]) {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if cacheInit && (len(forceNoCache) == 0 || !forceNoCache[0]) {
 		cc.cacheMutex.categoryGcLock.RLock()
 		defer cc.cacheMutex.categoryGcLock.RUnlock()
 		vo, ok := cc.Cache.entryMaps.category[id]

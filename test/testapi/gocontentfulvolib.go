@@ -542,7 +542,10 @@ func (cc *ContentfulClient) GetAssetsByTag(ctx context.Context, tagName string) 
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("GetAssetsByTag: No client available")
 	}
-	if !cc.cacheInit {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if !cacheInit {
 		return nil, errors.New("GetAssetsByTag: only available with cache")
 	}
 	tags, err := cc.getAllTags(ctx, true)
@@ -1932,7 +1935,6 @@ func (cc *ContentfulClient) runCacheJob(contentTypes []string, cacheAssets bool,
 	}
 	result, err := cc.cacheSpace(ctx, contentTypes, cacheAssets, force)
 	// As before, the cache counts as initialized after the first attempt, even a failed one.
-	// Only the first run writes the flag: the getters read it without a lock.
 	cc.cacheMutex.sharedDataGcLock.Lock()
 	if !cc.cacheInit {
 		cc.cacheInit = true
@@ -3124,6 +3126,8 @@ func updateCacheForContentTypeAndEntity(ctx context.Context, cc *ContentfulClien
 }
 
 func (cc *ContentfulClient) IsCacheInitialized() bool {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	defer cc.cacheMutex.sharedDataGcLock.RUnlock()
 	return cc.Cache != nil && cc.cacheInit == true
 }
 
