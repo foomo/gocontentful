@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"reflect"
 	"regexp"
 	"slices"
@@ -819,7 +820,28 @@ func NewAssetFromURL(id string, uploadUrl string, imageFileType string, title st
 	return asset
 }
 
-func NewContentfulClient(ctx context.Context, spaceID string, clientMode ClientMode, clientKey string, optimisticPageSize uint16, logFn func(fields map[string]interface{}, level int, args ...interface{}), logLevel int, debug bool) (*ContentfulClient, error) {
+// ClientOption configures the underlying API client before NewContentfulClient
+// makes its first request, so options such as the base URL are already in
+// effect for the space probe.
+type ClientOption func(*contentful.Contentful)
+
+// WithBaseURL points the client at another API host, e.g. a proxy or a fake
+// CDA in tests, instead of the Contentful host of the chosen region.
+func WithBaseURL(baseURL string) ClientOption {
+	return func(apiClient *contentful.Contentful) {
+		apiClient.SetBaseURL(baseURL)
+	}
+}
+
+// WithHTTPClient replaces the HTTP client every request goes through,
+// including the space probe in NewContentfulClient.
+func WithHTTPClient(httpClient *http.Client) ClientOption {
+	return func(apiClient *contentful.Contentful) {
+		apiClient.SetHTTPClient(httpClient)
+	}
+}
+
+func NewContentfulClient(ctx context.Context, spaceID string, clientMode ClientMode, clientKey string, optimisticPageSize uint16, logFn func(fields map[string]interface{}, level int, args ...interface{}), logLevel int, debug bool, opts ...ClientOption) (*ContentfulClient, error) {
 	if spaceID == "" {
 		return nil, errors.New("NewContentfulClient: SpaceID cannot be empty")
 	}
@@ -840,6 +862,11 @@ func NewContentfulClient(ctx context.Context, spaceID string, clientMode ClientM
 		return nil, err
 	}
 	apiClient.Debug = debug
+	for _, opt := range opts {
+		if opt != nil {
+			opt(apiClient)
+		}
+	}
 	cc := &ContentfulClient{
 		clientMode:         clientMode,
 		Client:             apiClient,
