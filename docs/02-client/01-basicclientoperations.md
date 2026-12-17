@@ -79,9 +79,10 @@ contentfulLogger := func(fields map[string]interface{}, level int, args ...inter
   to Contentful. This is extremely verbose and extremely valuable when something fails in a call to the API because
   it's the only way to see the REST API response.
 - _opts_ (...ClientOption) are optional and configure the underlying API client before the constructor makes its
-  first request. `WithBaseURL(url)` sends the API requests to another host, e.g. a proxy or a fake Delivery API in
-  tests (CMA uploads keep going to Contentful's upload host); `WithHTTPClient(client)` replaces the HTTP client every
-  request goes through, e.g. one with tracing or custom timeouts. A nil client is ignored.
+  first request. `WithBaseURL(url)` sends every request, CMA uploads included, to another host, e.g. a reverse proxy
+  in front of Contentful or a fake Delivery API in tests; `WithUploadURL(url)` sends CMA uploads to a host of their
+  own; `WithHTTPClient(client)` replaces the HTTP client every request goes through, e.g. one with tracing or custom
+  timeouts. A nil client is ignored.
 
 _NOTE:_ Gocontentful provides an offline version of the client that can load data from a JSON space export file
 (as exported by the _contentful_ CLI tool). This is the way you can write unit tests against your generated API that

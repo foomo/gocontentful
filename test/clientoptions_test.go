@@ -70,6 +70,44 @@ func TestNewContentfulClient_WithBaseURLProbesGivenHost(t *testing.T) {
 	require.Equal(t, int32(1), transportCalls.Load(), "the probe must use the configured HTTP client")
 }
 
+// TestNewContentfulClient_WithBaseURLCoversUploads: a base URL stands for one
+// host that fronts all of Contentful, e.g. a reverse proxy that keeps
+// consumers off the Contentful infrastructure, so CMA uploads follow it too
+// unless WithUploadURL names another host for them.
+func TestNewContentfulClient_WithBaseURLCoversUploads(t *testing.T) {
+	var (
+		probes   atomic.Int32
+		lastPath atomic.Value
+	)
+
+	server := newSpaceServer(t, &probes, &lastPath)
+
+	newClient := func(opts ...testapi.ClientOption) *testapi.ContentfulClient {
+		client, err := testapi.NewContentfulClient(
+			context.Background(),
+			"space-under-test",
+			testapi.ClientModeCMA,
+			"any-key",
+			100,
+			nil,
+			LogError,
+			false,
+			opts...,
+		)
+		require.NoError(t, err)
+
+		return client
+	}
+
+	proxied := newClient(testapi.WithBaseURL(server.URL))
+	require.Equal(t, server.URL, proxied.Client.BaseURL)
+	require.Equal(t, server.URL, proxied.Client.UploadURL, "uploads follow the base URL")
+
+	split := newClient(testapi.WithBaseURL(server.URL), testapi.WithUploadURL("https://uploads.example.test"))
+	require.Equal(t, server.URL, split.Client.BaseURL)
+	require.Equal(t, "https://uploads.example.test", split.Client.UploadURL)
+}
+
 // TestNewContentfulClient_WithNilHTTPClientKeepsDefault: a nil *http.Client is
 // not an HTTP client, so the option must leave the SDK's default in place
 // rather than store the nil and let the space probe panic on it - the same

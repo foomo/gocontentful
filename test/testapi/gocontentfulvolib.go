@@ -847,13 +847,22 @@ func NewAssetFromURL(id string, uploadUrl string, imageFileType string, title st
 // effect for the space probe.
 type ClientOption func(*contentful.Contentful)
 
-// WithBaseURL points the client's API requests at another host, e.g. a proxy
-// or a fake CDA in tests, instead of the Contentful host of the chosen region.
-// Only the base URL changes: CMA uploads keep going to Contentful's upload
-// host (upload.contentful.com, or the region's variant).
+// WithBaseURL points the client at another host instead of the Contentful
+// hosts of the chosen region, e.g. a reverse proxy in front of Contentful or
+// a fake CDA in tests. Every request follows, CMA uploads included; apply
+// WithUploadURL after it when uploads go to a different host.
 func WithBaseURL(baseURL string) ClientOption {
 	return func(apiClient *contentful.Contentful) {
 		apiClient.SetBaseURL(baseURL)
+		apiClient.UploadURL = baseURL
+	}
+}
+
+// WithUploadURL points CMA uploads at another host, for a setup whose
+// upload host differs from the one the other requests go to.
+func WithUploadURL(uploadURL string) ClientOption {
+	return func(apiClient *contentful.Contentful) {
+		apiClient.UploadURL = uploadURL
 	}
 }
 

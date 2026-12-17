@@ -22,13 +22,15 @@ Creates a Contentful client, [read this](02-client/01-basicclientoperations) for
 type LogFunc = func(fields map[string]interface{}, level int, args ...interface{})
 type ClientOption func(*contentful.Contentful)
 WithBaseURL(baseURL string) ClientOption
+WithUploadURL(uploadURL string) ClientOption
 WithHTTPClient(httpClient *http.Client) ClientOption
 ```
 
 `LogFunc` is the logger the constructors take; being an alias, any function of that shape fits. The options are
 applied to the underlying API client before the constructor's first request (the space probe): `WithBaseURL` sends
-the API requests to another host (a proxy, a fake Delivery API in tests) - the upload host of CMA uploads is not
-changed - and `WithHTTPClient` replaces the HTTP client every request goes through; a nil client is ignored.
+every request, CMA uploads included, to another host (a reverse proxy in front of Contentful, a fake Delivery API in
+tests), `WithUploadURL` sends CMA uploads to a host of their own, and `WithHTTPClient` replaces the HTTP client every
+request goes through; a nil client is ignored.
 
 ```go
 SetOfflineFallback(filename string) error
