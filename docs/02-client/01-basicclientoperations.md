@@ -51,7 +51,7 @@ The parameters to pass to NewContentfulClient are:
   a lot of initial calls will fail, whereas a too small one will not leverage the full download bandwidth. It's a
   trial-and-error and you need to find the best value for your case. For simple content types you can start with 1000,
   for very complex ones that include fat fields you might want to get down to 100 or even less.
-- _logFn_ is a func(fields map[string]interface{}, level int, args ...interface{}) that the client will call whenever
+- _logFn_ is a LogFunc (`func(fields map[string]interface{}, level int, args ...interface{})`) that the client will call whenever
   it needs to log something. It can be nil if you don't need logging and that will be handled gracefully but it's not
   recommended. A simple function you can pass that uses the https://github.com/Sirupsen/logrus package might look
   something like this:

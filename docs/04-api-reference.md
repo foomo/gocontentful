@@ -4,13 +4,15 @@
 
 ```go
 NewContentfulClient(
+	ctx context.Context,
 	spaceID string,
-	clientMode string,
+	clientMode ClientMode,
 	clientKey string,
 	optimisticPageSize uint16,
-	logFn func(fields map[string]interface{}, level int, args ...interface{}),
+	logFn LogFunc,
 	logLevel int,
 	debug bool,
+	opts ...ClientOption,
 	) (*ContentfulClient, error)
 ```
 
@@ -27,7 +29,7 @@ but can make your content look outdated if the export file is older (and typical
 ```go
 NewOfflineContentfulClient(
 	file []byte,
-	logFn func(fields map[string]interface{}, level int, args ...interface{}),
+	logFn LogFunc,
 	logLevel int,
 	cacheAssets bool,
 	textJanitor bool,

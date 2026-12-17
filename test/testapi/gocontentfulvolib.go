@@ -86,26 +86,22 @@ type assetCacheMap map[string]*contentful.Asset
 type tagsCacheMap map[string]string
 
 type ContentfulClient struct {
-	Cache              *ContentfulCache
-	cacheInit          bool
-	cacheMutex         *ContentfulCacheMutex
-	cacheQueue         chan struct{}
-	cachePending       *cacheJob
-	cachePendingMutex  sync.Mutex
-	cacheRetainedSince map[string]time.Time
-	cacheUpdateTimeout int64
-	cacheWorkerOnce    sync.Once
-	clientMode         ClientMode
-	Client             *contentful.Contentful
-	BrandClient        *contentful.ContentTypeService[CfBrand]
-	CategoryClient     *contentful.ContentTypeService[CfCategory]
-	ProductClient      *contentful.ContentTypeService[CfProduct]
-	locales            []Locale
-	logFn              func(
-		fields map[string]interface{},
-		level int,
-		args ...interface{},
-	)
+	Cache               *ContentfulCache
+	cacheInit           bool
+	cacheMutex          *ContentfulCacheMutex
+	cacheQueue          chan struct{}
+	cachePending        *cacheJob
+	cachePendingMutex   sync.Mutex
+	cacheRetainedSince  map[string]time.Time
+	cacheUpdateTimeout  int64
+	cacheWorkerOnce     sync.Once
+	clientMode          ClientMode
+	Client              *contentful.Contentful
+	BrandClient         *contentful.ContentTypeService[CfBrand]
+	CategoryClient      *contentful.ContentTypeService[CfCategory]
+	ProductClient       *contentful.ContentTypeService[CfProduct]
+	locales             []Locale
+	logFn               LogFunc
 	logLevel            int
 	optimisticPageSize  uint16
 	SpaceID             string
@@ -251,6 +247,11 @@ type ImageResolverFunc func(assetID string, locale Locale) (attrs map[string]str
 type EntryLinkResolverFunc func(entryID string, locale Locale) (resolvedAttrs map[string]string, resolveError error)
 type LinkResolverFunc func(url string) (resolvedAttrs map[string]string, resolveError error)
 type EmbeddedEntryResolverFunc func(entryID string, locale Locale) (htmlSnippet string, resolveError error)
+
+// LogFunc receives everything the client logs: the structured fields of the
+// message, its level (LogDebug, LogInfo, LogWarn or LogError) and the message
+// itself. A nil LogFunc switches logging off.
+type LogFunc func(fields map[string]interface{}, level int, args ...interface{})
 
 type Locale string
 
@@ -861,7 +862,17 @@ func WithHTTPClient(httpClient *http.Client) ClientOption {
 	}
 }
 
-func NewContentfulClient(ctx context.Context, spaceID string, clientMode ClientMode, clientKey string, optimisticPageSize uint16, logFn func(fields map[string]interface{}, level int, args ...interface{}), logLevel int, debug bool, opts ...ClientOption) (*ContentfulClient, error) {
+func NewContentfulClient(
+	ctx context.Context,
+	spaceID string,
+	clientMode ClientMode,
+	clientKey string,
+	optimisticPageSize uint16,
+	logFn LogFunc,
+	logLevel int,
+	debug bool,
+	opts ...ClientOption,
+) (*ContentfulClient, error) {
 	if spaceID == "" {
 		return nil, errors.New("NewContentfulClient: SpaceID cannot be empty")
 	}
@@ -922,7 +933,13 @@ func NewContentfulClient(ctx context.Context, spaceID string, clientMode ClientM
 	return cc, nil
 }
 
-func NewOfflineContentfulClient(file []byte, logFn func(fields map[string]interface{}, level int, args ...interface{}), logLevel int, cacheAssets bool, textJanitor bool) (*ContentfulClient, error) {
+func NewOfflineContentfulClient(
+	file []byte,
+	logFn LogFunc,
+	logLevel int,
+	cacheAssets bool,
+	textJanitor bool,
+) (*ContentfulClient, error) {
 	offlineSpace, err := convertFileToOfflineSpace(file)
 	if err != nil {
 		return nil, fmt.Errorf("NewOfflineContentfulClient could not parse space export file: %v", err)
