@@ -250,8 +250,9 @@ type EmbeddedEntryResolverFunc func(entryID string, locale Locale) (htmlSnippet 
 
 // LogFunc receives everything the client logs: the structured fields of the
 // message, its level (LogDebug, LogInfo, LogWarn or LogError) and the message
-// itself. A nil LogFunc switches logging off.
-type LogFunc func(fields map[string]interface{}, level int, args ...interface{})
+// itself. A nil LogFunc switches logging off. It is an alias, not a defined
+// type, so a logger of any type with this shape stays assignable to it.
+type LogFunc = func(fields map[string]interface{}, level int, args ...interface{})
 
 type Locale string
 
@@ -846,8 +847,10 @@ func NewAssetFromURL(id string, uploadUrl string, imageFileType string, title st
 // effect for the space probe.
 type ClientOption func(*contentful.Contentful)
 
-// WithBaseURL points the client at another API host, e.g. a proxy or a fake
-// CDA in tests, instead of the Contentful host of the chosen region.
+// WithBaseURL points the client's API requests at another host, e.g. a proxy
+// or a fake CDA in tests, instead of the Contentful host of the chosen region.
+// Only the base URL changes: CMA uploads keep going to Contentful's upload
+// host (upload.contentful.com, or the region's variant).
 func WithBaseURL(baseURL string) ClientOption {
 	return func(apiClient *contentful.Contentful) {
 		apiClient.SetBaseURL(baseURL)
@@ -855,9 +858,13 @@ func WithBaseURL(baseURL string) ClientOption {
 }
 
 // WithHTTPClient replaces the HTTP client every request goes through,
-// including the space probe in NewContentfulClient.
+// including the space probe in NewContentfulClient. A nil client is ignored
+// and the default client stays in place.
 func WithHTTPClient(httpClient *http.Client) ClientOption {
 	return func(apiClient *contentful.Contentful) {
+		if httpClient == nil {
+			return
+		}
 		apiClient.SetHTTPClient(httpClient)
 	}
 }
