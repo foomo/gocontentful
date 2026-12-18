@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"reflect"
 	"regexp"
 	"slices"
@@ -99,11 +100,7 @@ type ContentfulClient struct {
 	{{ firstCap $contentType.Sys.ID }}Client *contentful.ContentTypeService[Cf{{ firstCap $contentType.Sys.ID }}]
 	{{- end }}
 	locales            []Locale
-	logFn              func(
-		fields map[string]interface{},
-		level int,
-		args ...interface{},
-	)
+	logFn              LogFunc
 	logLevel            int
 	optimisticPageSize  uint16
 	SpaceID             string
@@ -252,6 +249,12 @@ type ImageResolverFunc func(assetID string, locale Locale) (attrs map[string]str
 type EntryLinkResolverFunc func(entryID string, locale Locale) (resolvedAttrs map[string]string, resolveError error)
 type LinkResolverFunc func(url string) (resolvedAttrs map[string]string, resolveError error)
 type EmbeddedEntryResolverFunc func(entryID string, locale Locale) (htmlSnippet string, resolveError error)
+
+// LogFunc receives everything the client logs: the structured fields of the
+// message, its level (LogDebug, LogInfo, LogWarn or LogError) and the message
+// itself. A nil LogFunc switches logging off. It is an alias, not a defined
+// type, so a logger of any type with this shape stays assignable to it.
+type LogFunc = func(fields map[string]interface{}, level int, args ...interface{})
 
 type Locale string
 
@@ -825,7 +828,53 @@ func NewAssetFromURL(id string, uploadUrl string, imageFileType string, title st
 	return asset
 }
 
-func NewContentfulClient(ctx context.Context, spaceID string, clientMode ClientMode, clientKey string, optimisticPageSize uint16, logFn func(fields map[string]interface{}, level int, args ...interface{}), logLevel int, debug bool) (*ContentfulClient, error) {
+// ClientOption configures the underlying API client before NewContentfulClient
+// makes its first request, so options such as the base URL are already in
+// effect for the space probe.
+type ClientOption func(*contentful.Contentful)
+
+// WithBaseURL points the client at another host instead of the Contentful
+// hosts of the chosen region, e.g. a reverse proxy in front of Contentful or
+// a fake CDA in tests. Every request follows, CMA uploads included; apply
+// WithUploadURL after it when uploads go to a different host.
+func WithBaseURL(baseURL string) ClientOption {
+	return func(apiClient *contentful.Contentful) {
+		apiClient.SetBaseURL(baseURL)
+		apiClient.UploadURL = baseURL
+	}
+}
+
+// WithUploadURL points CMA uploads at another host, for a setup whose
+// upload host differs from the one the other requests go to.
+func WithUploadURL(uploadURL string) ClientOption {
+	return func(apiClient *contentful.Contentful) {
+		apiClient.UploadURL = uploadURL
+	}
+}
+
+// WithHTTPClient replaces the HTTP client every request goes through,
+// including the space probe in NewContentfulClient. A nil client is ignored
+// and the default client stays in place.
+func WithHTTPClient(httpClient *http.Client) ClientOption {
+	return func(apiClient *contentful.Contentful) {
+		if httpClient == nil {
+			return
+		}
+		apiClient.SetHTTPClient(httpClient)
+	}
+}
+
+func NewContentfulClient(
+	ctx context.Context,
+	spaceID string,
+	clientMode ClientMode,
+	clientKey string,
+	optimisticPageSize uint16,
+	logFn LogFunc,
+	logLevel int,
+	debug bool,
+	opts ...ClientOption,
+) (*ContentfulClient, error) {
 	if spaceID == "" {
 		return nil, errors.New("NewContentfulClient: SpaceID cannot be empty")
 	}
@@ -846,6 +895,11 @@ func NewContentfulClient(ctx context.Context, spaceID string, clientMode ClientM
 		return nil, err
 	}
 	apiClient.Debug = debug
+	for _, opt := range opts {
+		if opt != nil {
+			opt(apiClient)
+		}
+	}
 	cc := &ContentfulClient{
 		clientMode:         clientMode,
 		Client:             apiClient,
@@ -881,7 +935,13 @@ func NewContentfulClient(ctx context.Context, spaceID string, clientMode ClientM
 	return cc, nil
 }
 
-func NewOfflineContentfulClient(file []byte, logFn func(fields map[string]interface{}, level int, args ...interface{}), logLevel int, cacheAssets bool, textJanitor bool) (*ContentfulClient, error) {
+func NewOfflineContentfulClient(
+	file []byte,
+	logFn LogFunc,
+	logLevel int,
+	cacheAssets bool,
+	textJanitor bool,
+) (*ContentfulClient, error) {
 	offlineSpace, err := convertFileToOfflineSpace(file)
 	if err != nil {
 		return nil, fmt.Errorf("NewOfflineContentfulClient could not parse space export file: %v", err)

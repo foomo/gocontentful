@@ -33,7 +33,7 @@ func GetTestFile(filename string) ([]byte, error) {
 	return fileBytes, nil
 }
 
-func GetContenfulLogger(log *logrus.Logger) func(fields map[string]interface{}, level int, args ...interface{}) {
+func GetContenfulLogger(log *logrus.Logger) testapi.LogFunc {
 	return func(fields map[string]interface{}, level int, args ...interface{}) {
 		if args == nil {
 			return

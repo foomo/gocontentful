@@ -51,7 +51,7 @@ The parameters to pass to NewContentfulClient are:
   a lot of initial calls will fail, whereas a too small one will not leverage the full download bandwidth. It's a
   trial-and-error and you need to find the best value for your case. For simple content types you can start with 1000,
   for very complex ones that include fat fields you might want to get down to 100 or even less.
-- _logFn_ is a func(fields map[string]interface{}, level int, args ...interface{}) that the client will call whenever
+- _logFn_ is a LogFunc (`func(fields map[string]interface{}, level int, args ...interface{})`) that the client will call whenever
   it needs to log something. It can be nil if you don't need logging and that will be handled gracefully but it's not
   recommended. A simple function you can pass that uses the https://github.com/Sirupsen/logrus package might look
   something like this:
@@ -78,6 +78,11 @@ contentfulLogger := func(fields map[string]interface{}, level int, args ...inter
 - _debug_ (bool) is the Contentful API client debug switch. If set to _true_ it will log on stdout all the CURL calls
   to Contentful. This is extremely verbose and extremely valuable when something fails in a call to the API because
   it's the only way to see the REST API response.
+- _opts_ (...ClientOption) are optional and configure the underlying API client before the constructor makes its
+  first request. `WithBaseURL(url)` sends every request, CMA uploads included, to another host, e.g. a reverse proxy
+  in front of Contentful or a fake Delivery API in tests; `WithUploadURL(url)` sends CMA uploads to a host of their
+  own; `WithHTTPClient(client)` replaces the HTTP client every request goes through, e.g. one with tracing or custom
+  timeouts. A nil client is ignored.
 
 _NOTE:_ Gocontentful provides an offline version of the client that can load data from a JSON space export file
 (as exported by the _contentful_ CLI tool). This is the way you can write unit tests against your generated API that

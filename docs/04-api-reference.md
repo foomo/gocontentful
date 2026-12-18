@@ -4,17 +4,33 @@
 
 ```go
 NewContentfulClient(
+	ctx context.Context,
 	spaceID string,
-	clientMode string,
+	clientMode ClientMode,
 	clientKey string,
 	optimisticPageSize uint16,
-	logFn func(fields map[string]interface{}, level int, args ...interface{}),
+	logFn LogFunc,
 	logLevel int,
 	debug bool,
+	opts ...ClientOption,
 	) (*ContentfulClient, error)
 ```
 
 Creates a Contentful client, [read this](02-client/01-basicclientoperations) for an explanation of all parameters.
+
+```go
+type LogFunc = func(fields map[string]interface{}, level int, args ...interface{})
+type ClientOption func(*contentful.Contentful)
+WithBaseURL(baseURL string) ClientOption
+WithUploadURL(uploadURL string) ClientOption
+WithHTTPClient(httpClient *http.Client) ClientOption
+```
+
+`LogFunc` is the logger the constructors take; being an alias, any function of that shape fits. The options are
+applied to the underlying API client before the constructor's first request (the space probe): `WithBaseURL` sends
+every request, CMA uploads included, to another host (a reverse proxy in front of Contentful, a fake Delivery API in
+tests), `WithUploadURL` sends CMA uploads to a host of their own, and `WithHTTPClient` replaces the HTTP client every
+request goes through; a nil client is ignored.
 
 ```go
 SetOfflineFallback(filename string) error
@@ -27,7 +43,7 @@ but can make your content look outdated if the export file is older (and typical
 ```go
 NewOfflineContentfulClient(
 	file []byte,
-	logFn func(fields map[string]interface{}, level int, args ...interface{}),
+	logFn LogFunc,
 	logLevel int,
 	cacheAssets bool,
 	textJanitor bool,
