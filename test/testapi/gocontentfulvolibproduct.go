@@ -70,7 +70,10 @@ func (cc *ContentfulClient) GetProductByTag(ctx context.Context, tagName string)
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("GetProductByTag: No client available")
 	}
-	if !cc.cacheInit {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if !cacheInit {
 		return nil, errors.New("GetProductByTag: only available with cache")
 	}
 	tags, err := cc.getAllTags(ctx, true)
@@ -97,7 +100,10 @@ func (cc *ContentfulClient) GetProductByID(ctx context.Context, id string, force
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("GetProductByID: No client available")
 	}
-	if cc.cacheInit && (len(forceNoCache) == 0 || !forceNoCache[0]) {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if cacheInit && (len(forceNoCache) == 0 || !forceNoCache[0]) {
 		cc.cacheMutex.productGcLock.RLock()
 		defer cc.cacheMutex.productGcLock.RUnlock()
 		vo, ok := cc.Cache.entryMaps.product[id]

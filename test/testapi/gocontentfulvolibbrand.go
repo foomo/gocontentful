@@ -70,7 +70,10 @@ func (cc *ContentfulClient) GetBrandByTag(ctx context.Context, tagName string) (
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("GetBrandByTag: No client available")
 	}
-	if !cc.cacheInit {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if !cacheInit {
 		return nil, errors.New("GetBrandByTag: only available with cache")
 	}
 	tags, err := cc.getAllTags(ctx, true)
@@ -97,7 +100,10 @@ func (cc *ContentfulClient) GetBrandByID(ctx context.Context, id string, forceNo
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("GetBrandByID: No client available")
 	}
-	if cc.cacheInit && (len(forceNoCache) == 0 || !forceNoCache[0]) {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if cacheInit && (len(forceNoCache) == 0 || !forceNoCache[0]) {
 		cc.cacheMutex.brandGcLock.RLock()
 		defer cc.cacheMutex.brandGcLock.RUnlock()
 		vo, ok := cc.Cache.entryMaps.brand[id]

@@ -53,6 +53,17 @@ In any case, if an update fails UpdateCache returns the error and the previous c
 In the unfortunate case a service or application needs to start and Contentful is not available, Gocontentful can work
 in an offline mode if you call _SetOfflineFallback_ on the client after you create it passing the path to a space export file.
 
+By default the cache counts as initialized after the first rebuild, even a failed one: the getters then answer from the
+empty cache until a rebuild succeeds. Call _SetStrictCacheInit(true)_ before the first _UpdateCache_ to count the cache
+as initialized only once a full rebuild has succeeded. Until then:
+
+- the getters read from Contentful, so _GetAllXYZ_ downloads the whole content type on every call
+- _GetXYZByTag_ and _GetAssetsByTag_ return an error, as they need the cache
+- _IsCacheInitialized_ returns false
+- a later rebuild that can't reach Contentful falls back to the space export set with _SetOfflineFallback_
+
+This applies to full rebuilds. In sync mode the cache counts as initialized once the first sync has downloaded, either way.
+
 The gocontentful API can work entirely offline too. In this case a cache is created from a space export file and most of the
 features are available (pretty obviously, those that don't require live access to the space, like custom queries). If you update
 the export file periodically you can even update the cache from the updated file.
@@ -105,6 +116,23 @@ The syntax to update the cache doesn't change, just call _UpdateCache_ on the cl
 The initialization of the cache will be slower when _SyncMode_ is on compared to the legacy full cache init because sync calls cannot be parallelized.
 Subsequent updates though will be much faster because only changes in the space from the previous sync will be downloaded.
 This includes entries and assets that were deleted. In case of need you can call _ResetSync()_ to start over from a fresh empty cache.
+
+By default sync mode caches every content type of the space, whatever list _UpdateCache_ is given. To cache only the listed
+content types, as a full rebuild does, call _SetSyncContentTypeFilter(true)_ before the first _UpdateCache_. List every
+content type that your entries link to, or the references to the missing ones resolve to nil:
+
+```go
+cc.SetSyncMode(true)
+cc.SetSyncContentTypeFilter(true)
+// products link to brands and categories: without them, product.Brand(ctx) returns nil
+_, _, err = cc.UpdateCache(ctx, []string{"product", "brand", "category"}, true)
+```
+
+The first sync fixes the list. A sync downloads only the changes since the previous one, so the entries of a content type
+left out can't be added later: an _UpdateCache_ with another list returns an error until you call _ResetSync()_, and so
+does a change of the filter itself. The IDs
+that _UpdateCache_ returns are those of the listed content types, and deletions of entries that the cache doesn't hold are
+skipped.
 
 Note that the Sync API is not officially supported by Contentful on the Preview API. At the time of this writing it seems to work but use it at your own risk.
 

@@ -88,6 +88,7 @@ type tagsCacheMap map[string]string
 type ContentfulClient struct {
 	Cache               *ContentfulCache
 	cacheInit           bool
+	strictCacheInit     bool
 	cacheMutex          *ContentfulCacheMutex
 	cacheQueue          chan struct{}
 	cachePending        *cacheJob
@@ -109,6 +110,8 @@ type ContentfulClient struct {
 	offlineSpace        offlineSpace
 	offlineLastModified int64
 	sync                bool
+	syncFilter          bool
+	syncContentTypes    []string
 	syncToken           string
 	textJanitor         bool
 }
@@ -545,7 +548,10 @@ func (cc *ContentfulClient) GetAssetsByTag(ctx context.Context, tagName string) 
 	if cc == nil || cc.Client == nil {
 		return nil, errors.New("GetAssetsByTag: No client available")
 	}
-	if !cc.cacheInit {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	cacheInit := cc.cacheInit
+	cc.cacheMutex.sharedDataGcLock.RUnlock()
+	if !cacheInit {
 		return nil, errors.New("GetAssetsByTag: only available with cache")
 	}
 	tags, err := cc.getAllTags(ctx, true)
@@ -1632,6 +1638,14 @@ func (cc *ContentfulClient) SetCacheUpdateTimeout(seconds int64) {
 	cc.cacheUpdateTimeout = seconds
 }
 
+// SetStrictCacheInit makes the cache count as initialized only once a full rebuild has succeeded.
+// By default it counts as initialized after the first rebuild, even a failed one.
+func (cc *ContentfulClient) SetStrictCacheInit(strict bool) {
+	cc.cacheMutex.sharedDataGcLock.Lock()
+	defer cc.cacheMutex.sharedDataGcLock.Unlock()
+	cc.strictCacheInit = strict
+}
+
 func (cc *ContentfulClient) SetEnvironment(environment string) {
 	if environment == "" {
 		cc.Client.Environment = "master"
@@ -1675,6 +1689,25 @@ func (cc *ContentfulClient) ResetSync() {
 	cc.cacheMutex.sharedDataGcLock.Lock()
 	defer cc.cacheMutex.sharedDataGcLock.Unlock()
 	cc.syncToken = ""
+}
+
+// SetSyncContentTypeFilter makes sync mode cache only the content types passed to UpdateCache, as a
+// full rebuild does. By default it caches every content type of the space. The first sync fixes the
+// list: a later sync with another list fails until ResetSync is called. The filter can only change
+// before the first sync or after ResetSync, and a change waits for a running cache update.
+func (cc *ContentfulClient) SetSyncContentTypeFilter(filter bool) error {
+	// A sync running unfiltered would otherwise store its token after the check below.
+	if err := cc.cacheMutex.cacheUpdateGcLock.lock(context.Background()); err != nil {
+		return err
+	}
+	defer cc.cacheMutex.cacheUpdateGcLock.unlock()
+	cc.cacheMutex.sharedDataGcLock.Lock()
+	defer cc.cacheMutex.sharedDataGcLock.Unlock()
+	if cc.syncToken != "" && filter != cc.syncFilter {
+		return errors.New("SetSyncContentTypeFilter: a sync has run, call ResetSync first")
+	}
+	cc.syncFilter = filter
+	return nil
 }
 
 // UpdateCache builds or rebuilds the client cache. A full rebuild keeps the cached copy of any
@@ -1813,6 +1846,12 @@ func (cc *ContentfulClient) newCacheUpdateResult(mode CacheUpdateMode) *CacheUpd
 	}
 }
 
+func sortedContentTypes(contentTypes []string) []string {
+	sorted := slices.Clone(contentTypes)
+	slices.Sort(sorted)
+	return slices.Compact(sorted)
+}
+
 func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string) (map[string][]string, []string, error) {
 	if err := cc.cacheMutex.cacheUpdateGcLock.lock(ctx); err != nil {
 		return nil, nil, fmt.Errorf("syncCache: waiting for the cache update lock: %w", err)
@@ -1820,6 +1859,15 @@ func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string
 	defer cc.cacheMutex.cacheUpdateGcLock.unlock()
 	start := time.Now()
 	cc.cacheMutex.sharedDataGcLock.Lock()
+	filter := cc.syncFilter
+	if filter && cc.syncToken == "" {
+		cc.syncContentTypes = sortedContentTypes(contentTypes)
+	} else if filter && !slices.Equal(cc.syncContentTypes, sortedContentTypes(contentTypes)) {
+		// Contentful won't send the skipped entries again, so another list can't be honoured.
+		err := fmt.Errorf("syncCache: content types %v differ from %v of the first sync, call ResetSync to change them", contentTypes, cc.syncContentTypes)
+		cc.cacheMutex.sharedDataGcLock.Unlock()
+		return nil, nil, err
+	}
 	cc.Cache.contentTypes = contentTypes
 	cc.cacheMutex.sharedDataGcLock.Unlock()
 	if cc.logFn != nil && cc.logLevel <= LogInfo {
@@ -1891,6 +1939,9 @@ func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string
 				if !slices.Contains(spaceContentTypes, entry.Sys.ContentType.Sys.ID) {
 					continue
 				}
+				if filter && !slices.Contains(contentTypes, entry.Sys.ContentType.Sys.ID) {
+					continue
+				}
 				if err := updateCacheForContentTypeAndEntity(ctx, cc, entry.Sys.ContentType.Sys.ID, entry.Sys.ID, entry, false); err != nil {
 					if cc.logFn != nil && cc.logLevel <= LogWarn {
 						cc.logFn(map[string]interface{}{"id": entry.Sys.ID, "task": "syncCache", "error": err.Error()}, LogWarn, "failed to update cache for entry")
@@ -1908,6 +1959,9 @@ func (cc *ContentfulClient) syncCache(ctx context.Context, contentTypes []string
 				cc.cacheMutex.idContentTypeMapGcLock.RLock()
 				contentType := cc.Cache.idContentTypeMap[entry.Sys.ID]
 				cc.cacheMutex.idContentTypeMapGcLock.RUnlock()
+				if filter && contentType == "" {
+					continue
+				}
 				if err := updateCacheForContentTypeAndEntity(ctx, cc, contentType, entry.Sys.ID, entry, true); err != nil {
 					if cc.logFn != nil && cc.logLevel <= LogWarn {
 						cc.logFn(map[string]interface{}{"id": entry.Sys.ID, "task": "syncCache", "error": err.Error()}, LogWarn, "failed to delete cache for entry")
@@ -1991,10 +2045,10 @@ func (cc *ContentfulClient) runCacheJob(contentTypes []string, cacheAssets bool,
 		defer cancel()
 	}
 	result, err := cc.cacheSpace(ctx, contentTypes, cacheAssets, force)
-	// As before, the cache counts as initialized after the first attempt, even a failed one.
-	// Only the first run writes the flag: the getters read it without a lock.
+	// As before, the cache counts as initialized after the first attempt, even a failed one,
+	// unless the client is strict: cacheSpace then sets the flag when it swaps the cache in.
 	cc.cacheMutex.sharedDataGcLock.Lock()
-	if !cc.cacheInit {
+	if !cc.cacheInit && !cc.strictCacheInit {
 		cc.cacheInit = true
 	}
 	cc.cacheMutex.sharedDataGcLock.Unlock()
@@ -2132,6 +2186,9 @@ func (cc *ContentfulClient) cacheSpace(ctx context.Context, contentTypes []strin
 	cc.cacheMutex.productGcLock.Lock()
 
 	cc.Cache = tempCache
+	if cc.strictCacheInit {
+		cc.cacheInit = true
+	}
 	cc.offline = offlinePreviousState
 	if force {
 		result.Mode = CacheUpdateModeReset
@@ -3184,6 +3241,8 @@ func updateCacheForContentTypeAndEntity(ctx context.Context, cc *ContentfulClien
 }
 
 func (cc *ContentfulClient) IsCacheInitialized() bool {
+	cc.cacheMutex.sharedDataGcLock.RLock()
+	defer cc.cacheMutex.sharedDataGcLock.RUnlock()
 	return cc.Cache != nil && cc.cacheInit == true
 }
 
