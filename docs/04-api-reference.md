@@ -59,6 +59,14 @@ while the gocontentful goroutines are running and the main caching job is waitin
 them to finish.
 
 ```go
+(cc *ContentfulClient) SetStrictCacheInit(strict bool)
+```
+
+With strict set, the cache counts as initialized only once a full rebuild has succeeded. By default it counts as
+initialized after the first rebuild, even a failed one. Call it before the first UpdateCache. See
+[Caching](./03-caching) for what changes until then.
+
+```go
 (cc *ContentfulClient) SetSyncMode(mode bool) error
 ```
 
